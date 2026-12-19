@@ -1,71 +1,91 @@
 # sbpipe — Bài tập lớn Lập trình điều khiển thiết bị
 
-## Môi trường kiểm thử
+Module `sbpipe` tạo hai thiết bị ký tự độc lập `/dev/sbpipe0` và `/dev/sbpipe1`. Mỗi thiết bị có ring buffer riêng, hỗ trợ đọc ghi chặn, `O_NONBLOCK`, `poll()` và tín hiệu ngắt thao tác đang chờ.
 
-- Biên dịch trên Ubuntu WSL bằng GCC và GNU Make.
-- Guest QEMU x86-64, kernel `5.15.163-edu`, 2 vCPU.
-- Cây kernel đã cấu hình và biên dịch đặt tại `~/linux-5.15.163`. Phiên bản kernel dùng để build module phải khớp với kernel của guest.
-- Dùng lại guest QEMU đã thiết lập ở Lab 1. Cấu hình QEMU có `-smp 2` và chuyển tiếp SSH từ cổng `2222` trên Windows vào cổng `22` của guest.
+## 1. Chuẩn bị môi trường
 
-## Cấu trúc mã nguồn
+- Dùng máy ảo Linux x86-64 có ít nhất 2 vCPU, quyền `sudo` và kernel hỗ trợ nạp module. Cấu hình đã chạy toàn bộ bộ test là QEMU x86-64, 2 vCPU, Linux `5.15.163-edu`.
+- Mã driver dùng API của dòng kernel 5.15. Nếu chuẩn bị VM mới, có thể dùng Ubuntu 22.04 x86-64 với kernel GA 5.15 và headers khớp phiên bản đang chạy. Kết quả kiểm thử kèm bài được ghi trên cấu hình QEMU nêu trên.
+- Cần Git, GCC, GNU Make và các công cụ Linux thông thường như Bash, `kmod`, `tar` và `timeout`. Trên Ubuntu có thể cài công cụ cơ bản bằng `sudo apt install git build-essential kmod`.
+- `KDIR` là đường dẫn đến thư mục build hoặc bộ headers của **kernel sẽ nạp module**. Với kernel Ubuntu do bản phân phối cung cấp, cài `sudo apt install "linux-headers-$(uname -r)"` **trong guest** nếu còn thiếu. Với kernel tùy chỉnh như `5.15.163-edu`, dùng cây build đã chuẩn bị của đúng kernel guest.
 
-| Thư mục | Nội dung |
-| --- | --- |
-| `ring_buffer/` | FIFO qua điểm vòng, hai thiết bị độc lập và lỗi `ESPIPE` |
-| `blocking_io/` | Đọc, ghi chặn, EOF và `O_NONBLOCK` |
-| `poll_signal/` | `poll()` và tín hiệu ngắt thao tác đang chờ |
-| `error_handling/` | `EFAULT` và kiểm thử gỡ module |
-| `stress_test/` | Driver dùng cho bộ test và test 4 writer, 4 reader chạy ít nhất 60 giây |
-| `lock_fault/` | Bản thử giữ mutex khi chờ đọc để kiểm tra khả năng phát hiện lỗi của bộ test |
-| `final_suite/` | Kiểm tra ghi một phần và script chạy toàn bộ |
+Tài liệu tham khảo về [build module ngoài cây kernel](https://docs.kernel.org/kbuild/modules.html) và [các dòng kernel Ubuntu](https://ubuntu.com/kernel/lifecycle).
 
-## Biên dịch và đóng gói
+## 2. Lấy mã nguồn
 
-Trong Ubuntu WSL, mở thư mục repository trên hệ thống tệp Linux, hoặc chép mã nguồn từ checkout Windows sang thư mục build trong WSL:
+Mở terminal trên hệ thống tệp Linux, ví dụ trong thư mục home của máy ảo hoặc Ubuntu WSL:
 
 ```bash
-repo='/mnt/c/Users/truon/Documents/LapTrinhC_C++/LDD_FinalProject'
-build_dir="$HOME/LDD/build/LDD_FinalProject"
-
-mkdir -p "$build_dir"
-cp "$repo/Makefile" "$build_dir/"
-for dir in ring_buffer blocking_io poll_signal error_handling stress_test lock_fault final_suite; do
-    cp -r "$repo/$dir" "$build_dir/"
-done
-
-cd "$build_dir"
-make bundle KDIR="$HOME/linux-5.15.163"
+cd "$HOME"
+git clone https://github.com/Hieu-Sunday/LDD_FinalProject.git
+cd LDD_FinalProject
 ```
 
-`make bundle` tạo `sbpipe-qemu.tar.gz` gồm module, chương trình test đã biên dịch và các script cần để chạy trên guest. Tham số `KDIR` trỏ tới cây kernel của guest. Nếu repository đã được clone trực tiếp vào WSL, chạy lệnh `make bundle` từ thư mục clone.
+Có thể dùng **Code → Download ZIP** trên trang GitHub rồi giải nén và mở terminal tại thư mục chứa `Makefile`. Tài khoản tải hoặc clone cần có quyền đọc repository.
 
-## Chuyển sang QEMU
+## 3. Build
 
-Từ thư mục build trong WSL:
+### Build trực tiếp trong máy ảo Linux
+
+Kiểm tra cấu hình guest và chạy từ thư mục gốc vừa clone:
 
 ```bash
-mkdir -p /mnt/c/workspace/ldd_build
-cp sbpipe-qemu.tar.gz /mnt/c/workspace/ldd_build/
-```
-
-Trong Windows PowerShell, thay `GUEST_USER` bằng tài khoản trong QEMU:
-
-```powershell
-scp -P 2222 C:\workspace\ldd_build\sbpipe-qemu.tar.gz GUEST_USER@127.0.0.1:./
-```
-
-## Chạy toàn bộ bộ test
-
-Trong QEMU:
-
-```bash
-mkdir -p ~/modules/LDD_Git
-tar -xzf ~/sbpipe-qemu.tar.gz -C ~/modules/LDD_Git
-cd ~/modules/LDD_Git/final_suite
-
 uname -m
 uname -r
 nproc
+
+KDIR="/lib/modules/$(uname -r)/build"
+test -f "$KDIR/Makefile" &&
+    test "$(make -s -C "$KDIR" kernelrelease)" = "$(uname -r)" &&
+    make KDIR="$KDIR"
+```
+
+Nếu đường dẫn mặc định thiếu trên guest dùng kernel tùy chỉnh, đặt lại `KDIR` thành đường dẫn cây build tương ứng rồi chạy lại các dòng kiểm tra và `make`. Sau khi build thành công, chuyển tới mục **Chạy toàn bộ bộ test**.
+
+### Build trên Ubuntu WSL và chuyển sang QEMU
+
+Trên **QEMU**, ghi lại kết quả `uname -r`. Trên **Ubuntu WSL**, đứng ở thư mục gốc repository và thay giá trị `KDIR` bằng đường dẫn cây build kernel QEMU trên máy mình. Thay `GUEST_RELEASE` bằng kết quả vừa ghi.
+
+```bash
+KDIR="$HOME/path/to/kernel-build"
+GUEST_RELEASE="5.15.163-edu"
+
+test -f "$KDIR/Makefile" &&
+    test "$(make -s -C "$KDIR" kernelrelease)" = "$GUEST_RELEASE" &&
+    make bundle KDIR="$KDIR"
+```
+
+`make bundle` tạo `sbpipe-qemu.tar.gz` gồm hai bản module, các chương trình test và script. Khi build từ WSL, chọn `KDIR` theo kernel **QEMU**.
+
+In đường dẫn Windows của tệp vừa build trong **WSL**:
+
+```bash
+wslpath -w "$PWD/sbpipe-qemu.tar.gz"
+```
+
+Trong **PowerShell**, thay `DUONG_DAN_WINDOWS_IN_O_TREN` bằng đường dẫn vừa in và `GUEST_USER` bằng tài khoản trong QEMU. Ví dụ dưới dùng cổng SSH 2222 chuyển tiếp từ máy host sang guest.
+
+```powershell
+$archive = 'DUONG_DAN_WINDOWS_IN_O_TREN'
+$localArchive = Join-Path $env:TEMP 'sbpipe-qemu.tar.gz'
+Copy-Item -LiteralPath $archive -Destination $localArchive
+scp -P 2222 $localArchive 'GUEST_USER@127.0.0.1:./'
+```
+
+Trong **QEMU**, giải nén rồi đứng ở thư mục gốc của gói:
+
+```bash
+mkdir -p ~/modules/LDD_FinalProject
+tar -xzf ~/sbpipe-qemu.tar.gz -C ~/modules/LDD_FinalProject
+cd ~/modules/LDD_FinalProject
+```
+
+## 4. Chạy toàn bộ bộ test
+
+Trong máy ảo, chạy từ thư mục gốc repository nếu đã build trực tiếp, hoặc từ thư mục vừa giải nén nếu build trên WSL:
+
+```bash
+cd final_suite
 
 if lsmod | grep -q '^sbpipe '; then
     sudo rmmod sbpipe
@@ -75,8 +95,18 @@ set -o pipefail
 sudo bash ./run_all.sh 2>&1 | tee final_suite.log
 ```
 
-Script nạp driver từ `stress_test/sbpipe.ko` cho các ca chức năng. Các ca cần kiểm tra điểm vòng hoặc trạng thái đầy dùng `capacity=64`. Stress test dùng `capacity=4096`, với 4 writer và 4 reader. Mỗi writer ghi bản ghi 64 byte trong ít nhất 60 giây. Reader đối chiếu mã writer, số thứ tự và nội dung để phát hiện mất, lặp hoặc trộn dữ liệu.
+Lượt chạy đạt khi có dòng `PASS  ALL TESTS` và mã thoát `0`. Bộ kiểm thử chạy stress test với 4 writer và 4 reader trong ít nhất 60 giây. Ở riêng ca `lock_fault`, dòng `Connection timed out` là dấu hiệu bộ test đã phát hiện lỗi giữ mutex khi chờ. Script kiểm tra mã thoát của ca này trước khi kết luận đạt.
 
-Cuối lượt chạy, script dùng module thử ở `lock_fault/` để xác nhận bộ test phát hiện lỗi giữ mutex khi chờ đọc. Dòng báo `Connection timed out` trong riêng ca này là kết quả mong đợi. Script đạt khi kết thúc với `PASS  ALL TESTS` và mã thoát `0`.
+Giữ `final_suite.log` và `dmesg_full.log` để đối chiếu kết quả. `dmesg_suite.log` chứa các dòng phát sinh từ mốc bắt đầu lượt test.
 
-Giữ nguyên `final_suite.log` và `dmesg_full.log` để làm phụ lục báo cáo. `dmesg_suite.log` là phần log tính từ lúc bắt đầu kiểm thử.
+## Cấu trúc mã nguồn
+
+| Thư mục | Nội dung |
+| --- | --- |
+| `ring_buffer/` | FIFO qua điểm vòng, hai thiết bị độc lập và lỗi `ESPIPE` |
+| `blocking_io/` | Đọc ghi chặn, EOF và `O_NONBLOCK` |
+| `poll_signal/` | `poll()` và tín hiệu ngắt thao tác đang chờ |
+| `error_handling/` | `EFAULT` và kiểm thử gỡ module |
+| `stress_test/` | Driver dùng cho bộ test và stress test đồng thời |
+| `lock_fault/` | Bản module dùng để kiểm tra khả năng phát hiện lỗi đồng bộ |
+| `final_suite/` | Ca ghi một phần và script chạy toàn bộ |
