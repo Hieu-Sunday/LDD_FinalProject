@@ -1,0 +1,45 @@
+QEMU: kernel=5.15.163-edu, arch=x86_64, vCPU=2
+
+=== ring_buffer ===
+PASS  FIFO qua diem vong: TAIL12345678
+PASS  Hai thiet bi doc lap: RIGHT
+PASS  lseek tra ESPIPE
+
+=== blocking_io ===
+PASS  Doc cho va thuc day khi co HELLO
+PASS  Ghi 2 byte cho den khi du ca 2 cho
+PASS  Ben ghi cuoi dong, ben doc nhan EOF
+PASS  O_NONBLOCK tra EAGAIN khi khong the doc hoac ghi ngay
+
+=== poll_signal ===
+PASS  poll bao dung khi rong, co du lieu va day
+PASS  poll thuc day khi co du lieu hoac co cho trong
+PASS  read dang cho tra EINTR khi nhan SIGUSR1
+PASS  write dang cho tra EINTR khi nhan SIGUSR1
+
+=== error_handling ===
+PASS  write tra EFAULT, FIFO van chua KEEP
+PASS  read tra EFAULT, doc lai du DATA qua diem vong
+PASS  rmmod bi tu choi khi /dev/sbpipe0 dang mo
+PASS  Dong file, go module va don sach dang ky thiet bi
+
+=== partial_write ===
+PASS  Ghi 80 byte khi con 4 cho: write tra 4, FIFO dung
+
+=== stress_test ===
+RUN   CONC-01: 4 writers, 4 readers, 60 s, 64 byte/record
+      Writer 0: ghi=427608, nhan=427608
+      Writer 1: ghi=421371, nhan=421371
+      Writer 2: ghi=427225, nhan=427225
+      Writer 3: ghi=422128, nhan=422128
+      Reader 0: doc=422717
+      Reader 1: doc=427203
+      Reader 2: doc=420591
+      Reader 3: doc=427821
+PASS  CONC-01: 60.02 s, ghi=1698332, doc=1698332, khong mat/lap/tron
+
+=== lock_fault ===
+dd: error reading 'standard input': Connection timed out
+PASS  Bo test phat hien ban driver giu mutex khi cho
+PASS  dmesg khong co Oops, BUG hay WARNING
+PASS  ALL TESTS

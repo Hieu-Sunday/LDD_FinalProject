@@ -6,7 +6,6 @@
 .tmp_versions/
 Module.symvers
 modules.order
-*.log
 /sbpipe-qemu.tar.gz
 /ring_buffer/test_ring_buffer
 /poll_signal/test_poll_signal
