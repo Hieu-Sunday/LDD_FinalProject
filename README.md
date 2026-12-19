@@ -13,6 +13,7 @@ Bài tập lớn Lập trình điều khiển thiết bị. Module tạo hai thi
 | `stress_test/` | Driver dùng cho bài nộp và stress test với 4 writer, 4 reader |
 | `lock_fault/` | Driver thử có lỗi giữ mutex khi chờ đọc |
 | `final_suite/` | Test ghi một phần và script `run_all.sh` |
+| `log/` | Minh chứng lần kiểm thử cuối gồm kết quả chạy test (`final_suite.log`), log kernel đầy đủ (`dmesg_full.log`) và log kernel trong thời gian chạy test (`dmesg_suite.log`). |
 
 `Makefile` ở thư mục gốc dùng để biên dịch driver và các chương trình test.
 
